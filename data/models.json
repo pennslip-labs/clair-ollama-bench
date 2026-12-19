@@ -1,0 +1,15 @@
+{
+  "about": "Candidate chat models for the Anytype agent. download_gb is from the Ollama registry (2026-12-19). need_gb is a rough working-memory estimate at a 8K context: weights plus KV cache plus runtime. priority orders suggestions (lower first). Edit freely and send a PR.",
+  "headroom_gb": 1.5,
+  "models": [
+    {"tag": "qwen3.5:0.8b", "download_gb": 1.32, "need_gb": 2.0, "priority": 6, "role": "tiny", "notes": "Floor test: what does the smallest Qwen manage? Good for very low-RAM machines."},
+    {"tag": "qwen3.5:2b",   "download_gb": 2.68, "need_gb": 3.4, "priority": 4, "role": "small", "notes": "Low-RAM default candidate."},
+    {"tag": "qwen3.5:4b",   "download_gb": 3.32, "need_gb": 4.5, "priority": 1, "role": "default", "notes": "Expected daily driver: tools and thinking, quickest of the capable models."},
+    {"tag": "lfm2.5:8b",    "download_gb": 5.16, "need_gb": 6.3, "priority": 2, "role": "fast-tools", "notes": "About 1B active per token; built for tool calls. Speed candidate."},
+    {"tag": "qwen3.5:9b",   "download_gb": 6.55, "need_gb": 8.0, "priority": 3, "role": "quality", "notes": "Quality mode for harder questions, about half the speed of 4B."},
+    {"tag": "qwen2.5:3b",   "download_gb": 1.93, "need_gb": 2.8, "priority": 7, "role": "baseline", "notes": "Older baseline with tool support."},
+    {"tag": "llama3.2:3b",  "download_gb": 2.02, "need_gb": 2.9, "priority": 8, "role": "baseline", "notes": "Older baseline with tool support."},
+    {"tag": "llama3.1:8b",  "download_gb": 4.92, "need_gb": 6.2, "priority": 9, "role": "baseline", "notes": "Older 8B baseline."},
+    {"tag": "gemma4:12b",   "download_gb": 8.02, "need_gb": 10.0, "priority": 5, "role": "large", "notes": "Only for machines with 12 GB or more free, or a GPU."}
+  ]
+}
