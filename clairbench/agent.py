@@ -32,14 +32,17 @@ def _looks_like_text_tool_call(content):
     return bool(re.search(r'^\s*[\[{]?\s*\{?\s*"(name|function|tool)"\s*:', content or "")) or "<tool_call>" in (content or "")
 
 
-def run_task(model, task, fixture_dir, options, think=None, max_steps=8, timeout=900):
+def run_task(model, task, fixture_dir, options, think=None, max_steps=8, timeout=900, on_step=None):
+    """on_step(text), if given, gets a short note of what the loop is doing (for a progress display)."""
+    on_step = on_step or (lambda text: None)
     tools, system = load_fixture(fixture_dir)
     space = MockSpace(os.path.join(fixture_dir, "space.json"))
     messages = [{"role": "system", "content": system}, {"role": "user", "content": task["prompt"]}]
     calls, flags, answer = [], set(), ""
     t0 = time.time()
     prompt_tokens = gen_tokens = 0
-    for _ in range(max_steps):
+    for step_no in range(1, max_steps + 1):
+        on_step(f"step {step_no}/{max_steps}" + (f", {len(calls)} call(s)" if calls else ""))
         try:
             resp = ollama.chat(model, messages, tools=tools, options=options, think=think, timeout=timeout)
         except ollama.OllamaError as e:
@@ -75,6 +78,7 @@ def run_task(model, task, fixture_dir, options, think=None, max_steps=8, timeout
             if err and str(result).startswith("[isError] unknown tool"):
                 flags.add("unknown_tool")
             calls.append({"name": name, "args": args, "error": err, "result": result[:300]})
+            on_step(f"step {step_no}/{max_steps}, called {name}" + (" (error)" if err else ""))
             messages.append({"role": "tool", "content": result, "tool_name": name})
     else:
         flags.add("out_of_steps")

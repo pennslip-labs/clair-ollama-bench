@@ -38,6 +38,8 @@ python3 bench.py auto
 
 Other options: `--max-ctx 16384` adds a long-context speed test; `--think on` turns on thinking for models that support it (off by default, because it is slow on CPU); `--num-ctx` sets the tool suite's context window (default 8192).
 
+`run` and `selftest` start with a short plan (models, suites, task categories, number of steps), then show a live progress bar at the bottom of the terminal with the current model, suite, task and agent step, elapsed time and an ETA. Results still print line by line above it. The bar is off when output goes to a file or pipe, or when `CLAIRBENCH_PLAIN=1` is set.
+
 ## What it tests
 
 **Speed.** Prompt reading and answer writing in tokens per second at 2K, 4K and 8K tokens, load time, memory use, and whether a repeated prompt reuses Ollama's cache. On CPU, reading a long prompt is usually the bottleneck.
