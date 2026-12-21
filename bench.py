@@ -78,6 +78,11 @@ def cmd_suggest(a):
     print(f"{'model':16} {'download':>9} {'needs':>7}  {'fit':8} {'have':5} role / notes")
     for r in rows:
         print(f"{r['tag']:16} {r['download_gb']:>7.1f}GB {r['need_gb']:>5.1f}GB  {r['fit']:8} {'yes' if r['installed'] else '':5} {r['role']}: {r['notes']}")
+    best = [r for r in catalog.ranked(rows) if r["installed"]]
+    if best:
+        print("\nInstalled candidates, best first for this machine (`run --top N` takes the first N):")
+        for i, r in enumerate(best, 1):
+            print(f"  {i}. {r['tag']:16} {r['fit']:6} {r['role']}")
     new, have = catalog.starter_set(rows)
     print("\nSuggested starting set:")
     for r in have:
@@ -125,13 +130,29 @@ def cmd_pull(a):
 
 
 def _pick_models(a):
+    """The models to run, in order. --top N keeps the first N of that order."""
+    top = getattr(a, "top", None)
+    if top is not None and top < 1:
+        sys.exit("error: --top must be 1 or more")
     if a.models:
-        return [m.strip() for m in a.models.split(",") if m.strip()]
-    inst = ollama.installed()
-    if a.installed:
-        return inst
-    _, rows, _ = _suggest_rows()
-    return [r["tag"] for r in rows if r["installed"] and r["fit"] in ("fits", "tight")]
+        models = [m.strip() for m in a.models.split(",") if m.strip()]
+        how = "as listed with --models"
+    else:
+        _, rows, _ = _suggest_rows()
+        best = [r["tag"] for r in catalog.ranked(rows) if r["installed"]]
+        if a.installed:
+            inst = ollama.installed()
+            known = {r["tag"] for r in rows} | {r["tag"] + ":latest" for r in rows}
+            models = best + [m for m in inst if m not in known]  # ranked catalog models first, then the rest
+            how = "every installed model, catalog candidates first"
+        else:
+            models = best
+            how = "installed catalog models that fit this machine, best candidate first"
+    if top:
+        if top < len(models):
+            print(f"Picking the top {top} of {len(models)} ({how}).")
+        models = models[:top]
+    return models
 
 
 def cmd_run(a):
@@ -177,6 +198,9 @@ def cmd_run(a):
                 except ollama.OllamaError as e:
                     entry["errors"].append(f"speed: {e}")
                     bar.log(f"    speed failed: {e}")
+                except Exception as e:  # a bug in the benchmark: keep going with the other suites and models
+                    entry["errors"].append(f"speed: internal error {type(e).__name__}: {e}")
+                    bar.log(f"    speed failed with an internal error: {type(e).__name__}: {e}")
                 bar.advance(speed_units - max(n[0] - 1, 0))  # finish the speed share, also after an error
             if "tools" in suites:
                 if "tools" not in caps:
@@ -191,20 +215,25 @@ def cmd_run(a):
                         for t in tasks:
                             rtag = f" r{rep + 1}" if a.repeats > 1 else ""
                             bar.status(f"{model} > tools > {t['id']}{rtag} [{t['category']}]")
-                            r = run_task(model, t, FIXTURE_DIR, opts, think=mthink, max_steps=a.max_steps, on_step=bar.detail)
+                            try:
+                                r = run_task(model, t, FIXTURE_DIR, opts, think=mthink, max_steps=a.max_steps, on_step=bar.detail)
+                            except Exception as e:  # a bug in the benchmark: score the task as failed and go on
+                                r = _crashed_run(t, e)
+                                entry["errors"].append(f"{t['id']}: internal error {type(e).__name__}: {e}")
                             r["repeat"] = rep
                             runs.append(r)
                             mark = "PASS" if r["passed"] else "fail"
                             bar.log(f"    {mark} {t['id']:22} {r['seconds']:6.1f}s  calls={len(r['calls'])}" + (f"  flags={','.join(r['flags'])}" if r["flags"] else ""))
                             bar.advance(1)
+                            entry["tools"] = {"runs": runs}
+                            _save(res, out_json)  # after every task, so a crash or Ctrl-C keeps what finished
                     entry["tools"] = {"runs": runs}
                     npass = sum(1 for r in runs if r["passed"])
                     bar.log(f"   tools: {npass}/{len(runs)} passed")
             entry["seconds"] = round(time.time() - t0, 1)
             bar.status(f"{model} > unloading")
             ollama.unload(model)  # free memory before the next model
-            with open(out_json, "w") as f:
-                json.dump(res, f, indent=1)
+            _save(res, out_json)
             bar.log(f"   done in {fmt_secs(entry['seconds'])}, saved")
             bar.log()
     finally:
@@ -216,6 +245,21 @@ def cmd_run(a):
     print(f"\nReport: {out_md}\nData:   {out_json}")
     print("To share: copy the .json into results/submitted/ and open a pull request.")
     return res
+
+
+def _save(res, path):
+    tmp = path + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(res, f, indent=1)
+    os.replace(tmp, path)
+
+
+def _crashed_run(task, e):
+    """A failed run for a task the harness itself crashed on, so the report still lists it."""
+    why = f"benchmark error {type(e).__name__}: {e}"[:240]
+    return {"id": task["id"], "category": task["category"], "passed": False, "score": 0.0,
+            "checks": [{"kind": "harness", "ok": False, "why": why}], "seconds": 0.0, "steps": 0, "calls": [],
+            "writes": [], "bad_values": [], "answer": "", "flags": ["mock_error"], "prompt_tokens": 0, "gen_tokens": 0}
 
 
 def speed_run(model, sizes, think, log=print, step=None):
@@ -280,6 +324,13 @@ def cmd_selftest(a):
             bar.advance(1)
     print(f"\n{len(tasks) - bad}/{len(tasks)} passed")
     print("all tasks solvable" if not bad else f"{bad} task(s) failed the self-test")
+    print("\nRobustness: random and malformed tool calls against the mock and the scorer (fixed seed)")
+    from clairbench import fuzz
+    n, failures = fuzz.run(FIXTURE_DIR, tasks, calls=a.fuzz_calls)
+    for f in failures:
+        print(f"FAIL {f}")
+    print(f"{n} calls, " + ("no crashes" if not failures else f"{len(failures)} crash(es): the mock or scorer needs a fix"))
+    bad += len(failures)
     return bad == 0
 
 
@@ -313,6 +364,8 @@ def main():
         r = sub.add_parser(name)
         r.add_argument("--models", help="comma-separated tags (default: installed catalog models that fit)")
         r.add_argument("--installed", action="store_true", help="every installed model")
+        r.add_argument("--top", type=int, metavar="N",
+                       help="only the N best candidates for this machine's hardware (see `suggest` for the order)")
         r.add_argument("--suites", default="speed,tools")
         r.add_argument("--tasks", help="comma-separated task ids or categories (tool_choice, multi_step, trap)")
         r.add_argument("--repeats", type=int, default=1, help="runs per task (use 3 for results you share)")
@@ -325,7 +378,8 @@ def main():
             r.add_argument("--yes", action="store_true", help="download suggested models without asking")
     rp = sub.add_parser("report")
     rp.add_argument("file")
-    sub.add_parser("selftest")
+    st = sub.add_parser("selftest")
+    st.add_argument("--fuzz-calls", type=int, default=20000, help="random tool calls in the robustness check")
     a = p.parse_args()
     try:
         ok = {"specs": cmd_specs, "suggest": cmd_suggest, "pull": cmd_pull, "run": cmd_run, "auto": cmd_auto,

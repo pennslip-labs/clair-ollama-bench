@@ -76,6 +76,12 @@ def strengths(tag, s, all_s):
         bad.append(f"ran out of steps {s['flags']['out_of_steps']}x (loops or keeps calling tools)")
     if s["flags"].get("unknown_tool"):
         bad.append("invents tool names")
+    if s["flags"].get("bad_args"):
+        bad.append(f"sends arguments of the wrong shape ({s['flags']['bad_args']}x)")
+    if s["flags"].get("ollama_error"):
+        bad.append(f"Ollama returned an error instead of an answer {s['flags']['ollama_error']}x (often its tool-call parser rejecting the model's output); those tasks count as failed")
+    if s["flags"].get("mock_error"):
+        bad.append(f"hit a bug in the benchmark's fake server {s['flags']['mock_error']}x (not the model's fault; please report it)")
     tc, ms, tr = cats.get("tool_choice") or 0, cats.get("multi_step") or 0, cats.get("trap") or 0
     if tc >= 0.85 and ms >= 0.8 and tr >= 0.8:
         uses.append("daily driver for the agent, including writes with confirmation")

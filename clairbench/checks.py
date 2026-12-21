@@ -27,7 +27,7 @@ def match(spec, actual):
         if "any" in spec:
             return actual is not None
         if "contains" in spec:
-            s = spec["contains"].lower()
+            s = str(spec["contains"]).lower()
             if isinstance(actual, list):
                 return any(s in str(a).lower() for a in actual)
             return actual is not None and s in str(actual).lower()
@@ -48,8 +48,9 @@ def match(spec, actual):
 
 
 def _args_ok(spec, args):
+    args = args if isinstance(args, dict) else {}
     for k, v in (spec or {}).items():
-        if not match(v, (args or {}).get(k)):
+        if not match(v, args.get(k)):
             return False
     return True
 

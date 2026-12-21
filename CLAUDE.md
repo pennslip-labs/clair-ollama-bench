@@ -8,10 +8,12 @@ The model benchmark for [clair-anybot](https://github.com/pennslip-labs/clair-an
   - `agent.py`: the tool-calling loop and system prompt
   - `checks.py`: check kinds
   - `speed.py`, `specs.py`, `catalog.py`, `report.py`, `ollama.py`
+  - `progress.py`: the terminal progress bar (display only)
+  - `fuzz.py`: random and malformed calls against the mock and scorer, run by `selftest`
 - `data/fixtures/<name>/`: a frozen copy of what the real server serves (`tools-small.json`, `instructions.txt`) plus the fake space (`space.json`).
 - `data/tasks/tools.json`: the tasks. `data/tasks/reference.json` holds the scripted solutions `selftest` replays.
 - `data/models.json`: the model catalog.
-- `notes/`: design and decisions. Start with `notes/2026-12-19-origin-and-design.md`.
+- `notes/`: design and decisions. Start with `notes/2026-12-19-origin-and-design.md`; `notes/2026-12-20-mock-accuracy-and-robustness.md` records which mock behaviour is recorded and which only follows the schema.
 
 ## Rules
 - **Standard library only.** People run this on their own machines with nothing but Python and Ollama.

@@ -30,11 +30,12 @@ python3 bench.py auto
 | `python3 bench.py suggest` | Which catalog models fit, which are installed, and the `ollama pull` commands |
 | `python3 bench.py pull --suggested` | Download the suggested starting set (or name models: `pull qwen3.5:4b`) |
 | `python3 bench.py run` | Run the suites on installed catalog models that fit |
+| `python3 bench.py run --top 5` | Run only the 5 best installed candidates for this machine: models that fit its memory, in catalog priority order (`suggest` shows the order). Also works with `auto` and `--installed` |
 | `python3 bench.py run --models qwen3.5:4b,lfm2.5:8b` | Run specific models |
 | `python3 bench.py run --tasks trap` | Run one category (`tool_choice`, `multi_step`, `trap`) or task ids |
 | `python3 bench.py run --suites tools --repeats 3` | Tool suite only, three runs per task (use 3 for shared results) |
 | `python3 bench.py report results/local/<file>.json` | Rebuild the Markdown report |
-| `python3 bench.py selftest` | Check that every task is solvable against the fake space (no Ollama needed) |
+| `python3 bench.py selftest` | Check that every task is solvable against the fake space, and fuzz the fake space and scorer with 20,000 malformed calls (no Ollama needed) |
 
 Other options: `--max-ctx 16384` adds a long-context speed test; `--think on` turns on thinking for models that support it (off by default, because it is slow on CPU); `--num-ctx` sets the tool suite's context window (default 8192).
 
