@@ -48,6 +48,34 @@ def capabilities(model):
         return []
 
 
+def model_setup(model):
+    """How Ollama serves this model, for the results file: capabilities, the thinking values it
+    accepts (None on Ollama versions that don't report them), and its renderer, parser and runner.
+    Two runs are comparable only when these match."""
+    try:
+        d = show(model)
+    except OllamaError:
+        return {"capabilities": [], "thinking_values": None}
+    th = d.get("thinking") if isinstance(d.get("thinking"), dict) else {}
+    det = d.get("details") or {}
+    out = {"capabilities": d.get("capabilities") or [],
+           "thinking_values": th.get("values") if isinstance(th.get("values"), list) else None,
+           "thinking_default": th.get("default")}
+    for k in ("renderer", "parser", "template_source", "requires"):
+        if d.get(k):
+            out[k] = d[k]
+    for k in ("runner", "quantization_level", "parameter_size"):
+        if det.get(k):
+            out[k] = det[k]
+    try:
+        for m in _req("GET", "/api/tags", timeout=10).get("models", []):
+            if m.get("name") in (model, model + ":latest"):
+                out["digest"] = (m.get("digest") or "")[:12]
+    except OllamaError:
+        pass
+    return out
+
+
 def running():
     return _req("GET", "/api/ps", timeout=10).get("models", [])
 

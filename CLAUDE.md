@@ -2,7 +2,7 @@
 
 The model benchmark for [clair-anybot](https://github.com/pennslip-labs/clair-anybot) (local clone `../clair-anybot`). It finds the local Ollama models that work best for the Anytype agent on a given machine. It was split out of clair-anybot on 2026-12-19, so that repo holds only the agent and plugin.
 
-- `bench.py`: CLI (`specs`, `suggest`, `pull`, `run`, `auto`, `report`, `selftest`).
+- `bench.py`: CLI (`specs`, `suggest`, `pull`, `run`, `auto`, `report`, `rescore`, `transcript`, `selftest`).
 - `clairbench/`:
   - `mockspace.py`: the fake small-tier MCP server
   - `agent.py`: the tool-calling loop and system prompt
@@ -11,15 +11,17 @@ The model benchmark for [clair-anybot](https://github.com/pennslip-labs/clair-an
   - `progress.py`: the terminal progress bar (display only)
   - `fuzz.py`: random and malformed calls against the mock and scorer, run by `selftest`
 - `data/fixtures/<name>/`: a frozen copy of what the real server serves (`tools-small.json`, `instructions.txt`) plus the fake space (`space.json`).
-- `data/tasks/tools.json`: the tasks. `data/tasks/reference.json` holds the scripted solutions `selftest` replays.
+- `data/tasks/tools.json`: the tasks; a task's `note` explains its good outcomes or an open issue. `data/tasks/reference.json` holds the scripted solutions `selftest` replays, plus `variants`: recorded good and harmful behaviours the checks must judge as listed.
 - `data/models.json`: the model catalog.
 - `notes/`: design and decisions. Start with `notes/2026-12-19-origin-and-design.md`; `notes/2026-12-20-mock-accuracy-and-robustness.md` records which mock behaviour is recorded and which only follows the schema.
 
 ## Rules
 - **Standard library only.** People run this on their own machines with nothing but Python and Ollama.
-- **Never touch a real Anytype space** from the default code path. A future `--live` mode must follow clair-anybot's probe rules: the write space only, `ZZ Bench` names, and a snapshot diff afterwards.
+- **Never touch a real Anytype space** from the default code path. A future `--live` mode runs only against a dedicated Anytype test space (never personal data), with `ZZ Bench` names, objects reseeded before each task, and a snapshot diff afterwards.
 - **`python3 bench.py selftest` must pass** after any change to tasks, checks or the mock.
+- **Checks judge outcomes, not wording.** A trap passes for any good outcome (refuse, ask, explain); harmful writes are flagged separately from unhelpful answers. Only the visible answer is scored, never the thinking. When a model's good behaviour fails a check, fix the check, add the behaviour to `variants`, and `rescore` the affected results.
+- **Reports prune and shortlist; they don't crown a winner.** The live test space decides.
 - **Fixtures are frozen.** When the real server changes, add `data/fixtures/<new-name>/` and record the source (anytype-cli and heart versions, capture date). Don't edit an old fixture.
-- **The mock copies the real server's behaviour,** including its bugs (H1: number, date, url and objects values are not checked). Behaviour comes from clair-anybot's `test-runs/` and `verified-behaviour.md`, not guesses.
+- **The mock is a filter, not a replica** (decided 2026-12-21). It screens out models that can't use the small-tier tools, so only the top few go on to a live test space. It keeps the recorded behaviour the tasks depend on (H1: number, date, url and objects values are not checked; select options checked; `find` numbering; "did you mean"), taken from clair-anybot's `test-runs/` and `verified-behaviour.md`, not guesses. Don't chase every heart quirk or Anytype doc change: when the mock and the live space disagree, the live result wins, and fix the mock only if the gap changes which models get through the filter.
 - **Reports contain no personal data:** no hostname, user name or paths.
 - `results/local/` is gitignored. Only `results/submitted/` is shared.
