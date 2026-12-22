@@ -48,6 +48,8 @@ It lives in its own repo so that:
 
 ## Next
 
+> Open items from this list are tracked in [GitHub issues](https://github.com/pennslip-labs/clair-ollama-bench/issues) since 2026-12-22: #1, #2, #4, #5, #8, #10, #11, #12.
+
 1. Full run on the author's laptop: `qwen3.5:4b`, `lfm2.5:8b`, `qwen3.5:9b` and the baselines, with `--repeats 3`.
 2. A memory-drafting suite: scripted chats, scored on the Memory drafts proposed.
 3. `--agent-config`: load the tools and system prompt from clair-anybot once the agent exists.

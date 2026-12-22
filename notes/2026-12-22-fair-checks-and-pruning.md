@@ -47,6 +47,8 @@ The reruns targeted each model's 12-20 failures: `qwen3.5:9b` on the 5 tasks bro
 
 ## Next
 
+> Open items from this list are tracked in [GitHub issues](https://github.com/pennslip-labs/clair-ollama-bench/issues) since 2026-12-22: #1, #2, #6.
+
 1. Rerun `lfm2.5:8b` with thinking on, so the trace shows what happens in those empty turns. About 10 minutes on 3–4 tasks.
 2. `qwen3.5:9b` with `--think on` on its 4 broken tasks, and check for a newer Ollama.
 3. A full 19-task run of the shortlist with `--repeats 3 --temperature 0.3`, thinking on for qwen.

@@ -34,7 +34,7 @@ Not recorded anywhere, so these follow the frozen schemas, with our own wording:
 - `add`/`remove` on a property that is not a list is refused.
 - A `null` value clears a property instead of being flagged as a bad value.
 
-Worth probing on the bot next time (write space, `ZZ Probe` names): a wrongly typed argument on each small-tier tool, `add` on a non-list property, a select given two options, a `null` value, and filters with `OR`, `IS NULL` or date functions other than `currentWeek()` (the mock reads `A OR B` as one odd value).
+Worth probing on the bot next time, tracked in [#9](https://github.com/pennslip-labs/clair-ollama-bench/issues/9) (write space, `ZZ Probe` names): a wrongly typed argument on each small-tier tool, `add` on a non-list property, a select given two options, a `null` value, and filters with `OR`, `IS NULL` or date functions other than `currentWeek()` (the mock reads `A OR B` as one odd value).
 
 ## Robustness
 
