@@ -100,7 +100,7 @@ Reports contain your machine's specs (CPU model, RAM, GPU, OS) and nothing else:
 
 Version 0.4: the speed and tool suites, retries for Ollama errors, thinking off-vs-on comparisons, recorded thinking, fairer trap checks, and a shortlist instead of a single winner. Planned:
 - a memory-drafting suite
-- an optional live mode against a real test space
+- an optional live mode against a real test space (started: `bench.py live inspect` reads the two bench spaces; no model runs there yet)
 - embedding models for local search
 - a script that combines submitted results by hardware class
 

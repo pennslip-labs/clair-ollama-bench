@@ -543,6 +543,29 @@ def cmd_auto(a):
     return cmd_run(a)
 
 
+def cmd_live(a):
+    """Live mode against the dedicated bench spaces. Stage 1: inspect (read-only)."""
+    from clairbench import live
+    try:
+        if a.action == "inspect":
+            data = live.inspect(a.base)
+            out = a.out or os.path.join("results", "local", f"live-inspect-{time.strftime('%Y%m%d-%H%M')}.json")
+            os.makedirs(os.path.dirname(out), exist_ok=True)
+            with open(out, "w") as f:
+                json.dump(data, f, indent=1, ensure_ascii=False)
+            print(f"small tier tools: {', '.join(data['small_tools'])}")
+            for fid, sp in data["spaces"].items():
+                print(f"\n{sp['name']} ({fid} -> {sp['id']})")
+                print(f"  bot as member: {json.dumps(sp['member_me'], ensure_ascii=False)[:200]}")
+                print(f"  types ({len(sp['types'])}): {', '.join(sorted(str(t.get('name')) for t in sp['types']))}")
+                print(f"  properties: {len(sp['properties'])}")
+                print(f"  objects ({len(sp['objects'])}): {', '.join(str(o.get('name')) for o in sp['objects'][:30])}")
+            print(f"\nsaved {out}")
+    except live.LiveError as e:
+        sys.exit(f"live: {e}")
+    return True
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -583,13 +606,17 @@ def main():
     tr.add_argument("--model", help="model tag (or a '+think' entry)")
     tr.add_argument("--task", help="task id")
     tr.add_argument("--failed", action="store_true", help="only runs that failed")
+    lv = sub.add_parser("live", help="live mode against the dedicated ZZ Bench spaces (never the default path)")
+    lv.add_argument("action", choices=["inspect"], help="inspect: read-only look at the bench spaces")
+    lv.add_argument("--base", help="bot API base (default $ANYTYPE_API_BASE_URL or http://127.0.0.1:31012)")
+    lv.add_argument("--out", help="where to save what was read")
     st = sub.add_parser("selftest")
     st.add_argument("--fuzz-calls", type=int, default=20000, help="random tool calls in the robustness check")
     a = p.parse_args()
     try:
         ok = {"specs": cmd_specs, "suggest": cmd_suggest, "pull": cmd_pull, "run": cmd_run, "auto": cmd_auto,
               "report": cmd_report, "rescore": cmd_rescore, "transcript": cmd_transcript,
-              "selftest": cmd_selftest}[a.cmd](a)
+              "selftest": cmd_selftest, "live": cmd_live}[a.cmd](a)
     except ollama.OllamaError as e:
         sys.exit(f"error: {e}")
     except KeyboardInterrupt:

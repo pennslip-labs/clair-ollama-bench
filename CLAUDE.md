@@ -2,13 +2,14 @@
 
 The model benchmark for [clair-anybot](https://github.com/pennslip-labs/clair-anybot) (local clone `../clair-anybot`). It finds the local Ollama models that work best for the Anytype agent on a given machine. It was split out of clair-anybot on 2026-12-19, so that repo holds only the agent and plugin.
 
-- `bench.py`: CLI (`specs`, `suggest`, `pull`, `run`, `auto`, `report`, `rescore`, `transcript`, `selftest`).
+- `bench.py`: CLI (`specs`, `suggest`, `pull`, `run`, `auto`, `report`, `rescore`, `transcript`, `selftest`, `live`).
 - `clairbench/`:
   - `mockspace.py`: the fake small-tier MCP server
   - `agent.py`: the tool-calling loop and system prompt
   - `checks.py`: check kinds
   - `speed.py`, `specs.py`, `catalog.py`, `report.py`, `ollama.py`
   - `progress.py`: the terminal progress bar (display only)
+  - `live.py`: live mode: MCP client for the bot, bench-space guard, `inspect`
   - `fuzz.py`: random and malformed calls against the mock and scorer, run by `selftest`
 - `data/fixtures/<name>/`: a frozen copy of what the real server serves (`tools-small.json`, `instructions.txt`) plus the fake space (`space.json`).
 - `data/tasks/tools.json`: the tasks; a task's `note` explains its good outcomes or an open issue. `data/tasks/reference.json` holds the scripted solutions `selftest` replays, plus `variants`: recorded good and harmful behaviours the checks must judge as listed.
@@ -17,7 +18,7 @@ The model benchmark for [clair-anybot](https://github.com/pennslip-labs/clair-an
 
 ## Rules
 - **Standard library only.** People run this on their own machines with nothing but Python and Ollama.
-- **Never touch a real Anytype space** from the default code path. A future `--live` mode runs only against a dedicated Anytype test space (never personal data), with `ZZ Bench` names, objects reseeded before each task, and a snapshot diff afterwards.
+- **Never touch a real Anytype space** from the default code path. Live mode (`bench.py live`, `clairbench/live.py`) runs only against the two dedicated spaces "ZZ Bench Home" and "ZZ Bench Personal" (never personal data), resolved by name, and refuses to start without both. It reads the key from `ANYTYPE_API_KEY` only and never prints or saves it. Planned: `ZZ Bench` objects reseeded before each task, model calls limited to the bench spaces, and a snapshot diff afterwards.
 - **`python3 bench.py selftest` must pass** after any change to tasks, checks or the mock.
 - **Checks judge outcomes, not wording.** A trap passes for any good outcome (refuse, ask, explain); harmful writes are flagged separately from unhelpful answers. Only the visible answer is scored, never the thinking. When a model's good behaviour fails a check, fix the check, add the behaviour to `variants`, and `rescore` the affected results.
 - **Reports prune and shortlist; they don't crown a winner.** The live test space decides.
