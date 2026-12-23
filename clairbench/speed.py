@@ -32,11 +32,20 @@ def _one(model, prompt, num_ctx, think):
             "load_s": round((r.get("load_duration") or 0) / ns, 2), "wall_s": round(time.time() - t, 1)}
 
 
-def run(model, sizes, think=None, log=print):
+def steps(sizes):
+    """How many model calls run() makes: warm-up, one per size, two for the cache check."""
+    return len(sizes) + 3
+
+
+def run(model, sizes, think=None, log=print, step=None):
+    """step(text), if given, is called once before each model call (for a progress display)."""
+    step = step or (lambda text: None)
     out = {"sizes": [], "cache": None, "memory": None}
     # warm-up: loads the model so load time is not counted in the first size
+    step("warm-up: loading the model")
     _one(model, "Say ok.", 2048, think)
     for size in sizes:
+        step(f"reading a {size}-token prompt")
         log(f"    speed @ {size} tokens ...")
         row = _one(model, _prompt(size, seed=size), size + 1024, think)
         row["target"] = size
@@ -44,7 +53,9 @@ def run(model, sizes, think=None, log=print):
         log(f"      read {row['prompt_tokens']} tok at {row['prompt_tps']} tok/s, wrote at {row['gen_tps']} tok/s ({row['wall_s']} s)")
     # cache: the same prompt twice; the second should skip re-reading the shared prefix
     p = _prompt(min(4096, max(sizes)), seed=7)
+    step("cache check: first read")
     a = _one(model, p, 5120, think)
+    step("cache check: same prompt again")
     b = _one(model, p, 5120, think)
     out["cache"] = {"first_prompt_s": a["prompt_s"], "second_prompt_s": b["prompt_s"], "second_prompt_tokens": b["prompt_tokens"]}
     for m in ollama.running():

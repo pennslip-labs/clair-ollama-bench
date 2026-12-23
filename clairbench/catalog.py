@@ -36,3 +36,11 @@ def starter_set(rows, n_new=3):
     new = [r for r in rows if r["fit"] in ("fits", "tight") and not r["installed"]][:n_new]
     have = [r for r in rows if r["fit"] in ("fits", "tight") and r["installed"]]
     return new, have
+
+
+def ranked(rows):
+    """Catalog rows that can run here, best candidate first. The hardware decides which models are
+    in (fits or tight in the memory budget); the catalog's priority decides the order, so the
+    expected daily drivers come before the old baselines whatever their size."""
+    ok = [r for r in rows if r["fit"] in ("fits", "tight", "unknown")]
+    return sorted(ok, key=lambda r: r["priority"])

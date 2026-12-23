@@ -1,2 +1,2 @@
 """clair-ollama-bench: find the local Ollama models that work best for the Anytype agent on this machine."""
-__version__ = "0.1.0"
+__version__ = "0.4.0"
