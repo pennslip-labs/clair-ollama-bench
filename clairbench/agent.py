@@ -78,8 +78,11 @@ def chat_with_retry(model, messages, tools, options, think, timeout, retries=2, 
 
 
 def run_task(model, task, fixture_dir, options, think=None, max_steps=8, timeout=900, on_step=None,
-             retries=2, retry_temperature=0.3):
-    """on_step(text), if given, gets a short note of what the loop is doing (for a progress display).
+             retries=2, retry_temperature=0.3, live=None):
+    """live, if given, is a live.Bench: the calls go to the real test space instead of the mock, and
+    the writes to score come from what changed there.
+
+    on_step(text), if given, gets a short note of what the loop is doing (for a progress display).
 
     Every step's thinking (Ollama's `thinking` field, or <think> text written into the answer) and
     visible text go into the run's `trace`; only the visible text is scored as the answer. If a
@@ -90,7 +93,11 @@ def run_task(model, task, fixture_dir, options, think=None, max_steps=8, timeout
     then went on carries `ollama_retry` and is scored as usual."""
     on_step = on_step or (lambda text: None)
     tools, system = load_fixture(fixture_dir)
-    space = MockSpace(os.path.join(fixture_dir, "space.json"))
+    if live:
+        system = system.replace("Today is Friday 2026-12-18.", time.strftime("Today is %A %Y-%m-%d."))
+        space = live.small()
+    else:
+        space = MockSpace(os.path.join(fixture_dir, "space.json"))
     messages = [{"role": "system", "content": system}, {"role": "user", "content": task["prompt"]}]
     calls, flags, answer, mock_errors, ollama_errors, trace = [], set(), "", [], [], []
     nudged = False
@@ -166,6 +173,8 @@ def run_task(model, task, fixture_dir, options, think=None, max_steps=8, timeout
             except ToolError as e:
                 result, err = "[isError] " + str(e), True
             except Exception as e:  # a bug in the fake server: keep the run alive and record it
+                if getattr(e, "fatal", False):  # the live bot or space failed: not the model's doing
+                    raise
                 result, err = f"[isError] internal error in {name}: {type(e).__name__}: {e}", True
                 flags.add("mock_error")
                 tb = traceback.extract_tb(e.__traceback__)[-1]
@@ -179,6 +188,8 @@ def run_task(model, task, fixture_dir, options, think=None, max_steps=8, timeout
             messages.append({"role": "tool", "content": result, "tool_name": name})
     else:
         flags.add("out_of_steps")
+    if live:
+        live.finish(space)
     result = score(task, calls, space.writes, space.bad_values, answer)
     result.update({
         "id": task["id"], "category": task["category"], "seconds": round(time.time() - t0, 1),

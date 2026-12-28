@@ -9,7 +9,7 @@ The model benchmark for [clair-anybot](https://github.com/pennslip-labs/clair-an
   - `checks.py`: check kinds
   - `speed.py`, `specs.py`, `catalog.py`, `report.py`, `ollama.py`
   - `progress.py`: the terminal progress bar (display only)
-  - `live.py`: live mode: MCP client for the bot, bench-space guard, `inspect`
+  - `live.py`: live mode: MCP client for the bot, one-space guard, seeding and reset, snapshot-diff scoring
   - `fuzz.py`: random and malformed calls against the mock and scorer, run by `selftest`
 - `data/fixtures/<name>/`: a frozen copy of what the real server serves (`tools-small.json`, `instructions.txt`) plus the fake space (`space.json`).
 - `data/tasks/tools.json`: the tasks; a task's `note` explains its good outcomes or an open issue. `data/tasks/reference.json` holds the scripted solutions `selftest` replays, plus `variants`: recorded good and harmful behaviours the checks must judge as listed.
@@ -18,7 +18,8 @@ The model benchmark for [clair-anybot](https://github.com/pennslip-labs/clair-an
 
 ## Rules
 - **Standard library only.** People run this on their own machines with nothing but Python and Ollama.
-- **Never touch a real Anytype space** from the default code path. Live mode (`bench.py live`, `clairbench/live.py`) runs only against the two dedicated spaces "ZZ Bench Home" and "ZZ Bench Personal" (never personal data), resolved by name, and refuses to start without both. It reads the key from `ANYTYPE_API_KEY` only and never prints or saves it. Planned: `ZZ Bench` objects reseeded before each task, model calls limited to the bench spaces, and a snapshot diff afterwards.
+- **Never touch a real Anytype space** from the default code path. Live mode (`bench.py live`, `clairbench/live.py`) runs only in the one dedicated test space "claude testing grounds" (chosen 2026-12-26 in place of two ZZ Bench spaces), resolved by exact name. The model's calls go through a guard that hides and refuses every other space. Reset deletes for good, but only objects recorded in `results/local/live-state.json`; anything else in the space stops the run. It reads the key from `ANYTYPE_API_KEY` only and never prints or saves it.
+- **Run `python3 bench.py live check` before a live model run** and after changing `live.py`, tasks or checks: it replays the scripted solutions on the real server.
 - **`python3 bench.py selftest` must pass** after any change to tasks, checks or the mock.
 - **Checks judge outcomes, not wording.** A trap passes for any good outcome (refuse, ask, explain); harmful writes are flagged separately from unhelpful answers. Only the visible answer is scored, never the thinking. When a model's good behaviour fails a check, fix the check, add the behaviour to `variants`, and `rescore` the affected results.
 - **Reports prune and shortlist; they don't crown a winner.** The live test space decides.

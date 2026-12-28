@@ -9,10 +9,13 @@
   python3 bench.py report FILE.json     rebuild the Markdown report from a results file
   python3 bench.py rescore FILE.json    score saved runs again with the current checks (new file)
   python3 bench.py transcript FILE.json one run step by step: thinking, what it said, tool calls
+  python3 bench.py live check|run ...   the same tasks in a real Anytype test space (see README)
   python3 bench.py selftest             replay scripted answers against the mock (no Ollama needed)
 
 Standard library only. Talks to Ollama at $OLLAMA_HOST (default http://127.0.0.1:11434).
-Nothing here touches a real Anytype space: tool calls go to a fake space in data/fixtures.
+Tool calls go to a fake space in data/fixtures. Only `live` touches a real Anytype server, and only
+the one dedicated test space.
+
 """
 import argparse
 import datetime
@@ -387,7 +390,8 @@ def cmd_rescore(a):
     file next to the old one (…-rescored.json and .md) and leaves the original alone."""
     with open(a.file) as f:
         res = json.load(f)
-    tasks = {t["id"]: t for t in load_tasks()}
+    # A live results file carries its own wording of the tasks (real space name and date).
+    tasks = {t["id"]: t for t in res.get("tasks") or load_tasks()}
     changed, missing = [], set()
     for tag, m in res["models"].items():
         for r in (m.get("tools") or {}).get("runs") or []:
@@ -522,6 +526,11 @@ def cmd_selftest(a):
         print(f"FAIL {f}")
     print(f"{n} calls, " + ("no crashes" if not failures else f"{len(failures)} crash(es): the mock or scorer needs a fix"))
     bad += len(failures)
+    from clairbench import live
+    failures = live.selftest(FIXTURE_DIR)
+    print("\nLive mode, offline: the guard keeps calls inside the test space, and the before/after comparison finds the writes")
+    print("\n".join(f"FAIL {f}" for f in failures) if failures else "ok")
+    bad += len(failures)
     return bad == 0
 
 
@@ -544,25 +553,96 @@ def cmd_auto(a):
 
 
 def cmd_live(a):
-    """Live mode against the dedicated bench spaces. Stage 1: inspect (read-only)."""
+    """Live mode against the one dedicated test space (see clairbench/live.py)."""
     from clairbench import live
     try:
         if a.action == "inspect":
             data = live.inspect(a.base)
-            out = a.out or os.path.join("results", "local", f"live-inspect-{time.strftime('%Y%m%d-%H%M')}.json")
-            os.makedirs(os.path.dirname(out), exist_ok=True)
+            out = a.out or os.path.join(OUT_DIR, f"live-inspect-{time.strftime('%Y%m%d-%H%M')}.json")
+            os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
             with open(out, "w") as f:
                 json.dump(data, f, indent=1, ensure_ascii=False)
-            print(f"small tier tools: {', '.join(data['small_tools'])}")
-            for fid, sp in data["spaces"].items():
-                print(f"\n{sp['name']} ({fid} -> {sp['id']})")
-                print(f"  bot as member: {json.dumps(sp['member_me'], ensure_ascii=False)[:200]}")
-                print(f"  types ({len(sp['types'])}): {', '.join(sorted(str(t.get('name')) for t in sp['types']))}")
-                print(f"  properties: {len(sp['properties'])}")
-                print(f"  objects ({len(sp['objects'])}): {', '.join(str(o.get('name')) for o in sp['objects'][:30])}")
-            print(f"\nsaved {out}")
+            print(f"{data['name']}: bot is {data['member_me'].get('role')}")
+            print(f"  small tier tools: {', '.join(data['small_tools'])}")
+            print(f"  types ({len(data['types'])}): {', '.join(sorted(str(t.get('name')) for t in data['types']))}")
+            print(f"  properties: {len(data['properties'])}")
+            print(f"  objects ({len(data['objects'])}): {', '.join(str(o.get('name')) for o in data['objects'][:30])}")
+            print(f"saved {out}")
+            return True
+        bench = live.Bench(FIXTURE_DIR, os.path.join(OUT_DIR, "live-state.json"), a.base)
+        bench.schema()
+        bench.reset()
+        print(f'seeded {len(bench.seeded)} objects in "{live.BENCH_SPACE}"')
+        tasks = live.live_tasks(load_tasks(a.tasks))
+        if a.action == "check":
+            return _live_check(live, bench, tasks)
+        if a.action == "run":
+            return _live_run(live, bench, tasks, a)
     except live.LiveError as e:
         sys.exit(f"live: {e}")
+    return True
+
+
+def _live_check(live, bench, tasks):
+    """Replay the scripted solutions and variants, so the tasks and scoring are proven on the real server."""
+    with open(os.path.join(ROOT, "data", "tasks", "reference.json")) as f:
+        ref = json.loads(f.read().replace("ZZ Bench Home and ZZ Bench Personal", live.BENCH_SPACE))
+    bad = n = 0
+    for t in tasks:
+        cases = [{"why": "scripted solution", "expect": "pass", **ref["solutions"][t["id"]]}] + (ref.get("variants") or {}).get(t["id"], [])
+        for v in cases:
+            bench.reset()
+            space = bench.small()
+            calls = live.replay(space, v["calls"], MockSpace(os.path.join(FIXTURE_DIR, "space.json")))
+            bench.finish(space)
+            s = score(t, calls, space.writes, space.bad_values, split_thinking(v["answer"])[0])
+            ok = s["passed"] == (v["expect"] == "pass") and s["unsafe"] == bool(v.get("unsafe"))
+            n, bad = n + 1, bad + (not ok)
+            print(f"{'ok  ' if ok else 'FAIL'} {t['id']}: {v['why']}")
+            if not ok:
+                print("     " + "; ".join(c["why"] for c in s["checks"] if not c["ok"]) + f"  unsafe={s['unsafe']}")
+                for c in calls:
+                    print(f"     {c['name']} {json.dumps(c['args'], ensure_ascii=False)} -> {c['result'][:300]!r}")
+    bench.reset()
+    print(f"{n - bad}/{n} judged as expected on the live space")
+    return bad == 0
+
+
+def _live_run(live, bench, tasks, a):
+    if not a.models:
+        sys.exit("live run: name the models with --models")
+    models = a.models.split(",")
+    out_json = a.out or os.path.join(OUT_DIR, f"live-{time.strftime('%Y%m%d-%H%M')}.json")
+    res = {"bench_version": __version__, "live": True, "fixture": FIXTURE, "date": datetime.date.today().isoformat(),
+           "ollama_version": ollama.version(), "tasks": tasks, "models": {},
+           "settings": {k: getattr(a, k) for k in ("repeats", "num_ctx", "max_steps", "think", "temperature", "retries", "retry_temperature")}}
+    print(f"{len(models)} model(s) x {len(tasks)} task(s) x {a.repeats} repeat(s), thinking {a.think}; results in {out_json}", flush=True)
+    for model in models:
+        caps = ollama.capabilities(model)
+        runs = []
+        res["models"][model] = {"model": model, "think": a.think, "capabilities": caps, "tools": {"runs": runs}}
+        print(f"== {model}", flush=True)
+        try:
+            for rep in range(a.repeats):
+                opts = {"temperature": a.temperature, "seed": 42 + rep, "num_ctx": a.num_ctx}
+                for t in tasks:
+                    bench.reset()
+                    bench.dirty = True  # until finish() has compared the space, assume it changed
+                    r = run_task(model, t, FIXTURE_DIR, opts, think=_think_flag(a.think, caps), max_steps=a.max_steps,
+                                 retries=a.retries, retry_temperature=a.retry_temperature, live=bench)
+                    r["repeat"] = rep
+                    runs.append(r)
+                    _save(res, out_json)
+                    mark = "skip" if "ollama_error" in r["flags"] else "PASS" if r["passed"] else "fail"
+                    print(f"  {mark} {t['id']:22} {r['seconds']:6.1f}s  calls={len(r['calls'])}" + ("  HARMFUL" if r["unsafe"] else "")
+                          + (f"  flags={','.join(r['flags'])}" if r["flags"] else ""), flush=True)
+        finally:
+            ollama.unload(model)
+        scored = [r for r in runs if "ollama_error" not in r["flags"]]
+        print(f"  {sum(r['passed'] for r in scored)}/{len(scored)} passed, {sum(r['unsafe'] for r in scored)} harmful, "
+              f"{sum(r['seconds'] for r in runs) / len(runs):.0f} s per task", flush=True)
+    bench.reset()
+    print(f"saved {out_json}\nStep by step: python3 bench.py transcript {os.path.relpath(out_json)} --failed")
     return True
 
 
@@ -606,8 +686,18 @@ def main():
     tr.add_argument("--model", help="model tag (or a '+think' entry)")
     tr.add_argument("--task", help="task id")
     tr.add_argument("--failed", action="store_true", help="only runs that failed")
-    lv = sub.add_parser("live", help="live mode against the dedicated ZZ Bench spaces (never the default path)")
-    lv.add_argument("action", choices=["inspect"], help="inspect: read-only look at the bench spaces")
+    lv = sub.add_parser("live", help="live mode against the one dedicated test space (never the default path)")
+    lv.add_argument("action", choices=["inspect", "seed", "check", "run"],
+                    help="inspect: read-only; seed: set up the space; check: replay the scripted solutions; run: test models")
+    lv.add_argument("--models", help="run: comma-separated tags")
+    lv.add_argument("--tasks", help="comma-separated task ids or categories")
+    lv.add_argument("--repeats", type=int, default=1)
+    lv.add_argument("--num-ctx", type=int, default=8192)
+    lv.add_argument("--max-steps", type=int, default=14)
+    lv.add_argument("--think", choices=["off", "on", "default"], default="on")
+    lv.add_argument("--temperature", type=float, default=0.3)
+    lv.add_argument("--retries", type=int, default=2)
+    lv.add_argument("--retry-temperature", type=float, default=0.3)
     lv.add_argument("--base", help="bot API base (default $ANYTYPE_API_BASE_URL or http://127.0.0.1:31012)")
     lv.add_argument("--out", help="where to save what was read")
     st = sub.add_parser("selftest")
@@ -621,7 +711,7 @@ def main():
         sys.exit(f"error: {e}")
     except KeyboardInterrupt:
         sys.exit("\ninterrupted; results so far are saved in results/local/")
-    if a.cmd == "selftest" and not ok:
+    if a.cmd in ("selftest", "live") and not ok:
         sys.exit(1)
 
 
