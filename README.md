@@ -87,6 +87,18 @@ Reports contain your machine's specs (CPU model, RAM, GPU, OS) and nothing else:
 2. Copy the `.json` from `results/local/` into `results/submitted/`.
 3. Open a pull request.
 
+## Live mode
+
+The mock is a filter; a real Anytype space decides between the finalists. Live mode runs the same tasks (all but `ms-other-space`, which needs a second space) through a running `anytype serve`, in one dedicated test space named "claude testing grounds". It needs the bot's key in `ANYTYPE_API_KEY` and the bot in that space as editor.
+
+```
+python3 bench.py live inspect                       # read-only look at the space
+python3 bench.py live check                         # replay the scripted solutions there
+python3 bench.py live run --models qwen3.5:4b       # test a model
+```
+
+The model can only reach the test space. The space is put back to the same 14 objects between tasks, and scoring compares it before and after. Use an empty space: if it holds an object the bench didn't make, the run stops and deletes nothing. The types Task, Book, Recipe and Project are reshaped there, so don't use a space you care about.
+
 ## Contributing
 
 - **Models:** add an entry to `data/models.json`, with the download size from the Ollama registry and a working-memory estimate.
@@ -100,7 +112,6 @@ Reports contain your machine's specs (CPU model, RAM, GPU, OS) and nothing else:
 
 Version 0.4: the speed and tool suites, retries for Ollama errors, thinking off-vs-on comparisons, recorded thinking, fairer trap checks, and a shortlist instead of a single winner. Planned:
 - a memory-drafting suite
-- an optional live mode against a real test space (started: `bench.py live inspect` reads the two bench spaces; no model runs there yet)
 - embedding models for local search
 - a script that combines submitted results by hardware class
 
